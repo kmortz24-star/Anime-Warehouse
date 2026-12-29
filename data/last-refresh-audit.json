@@ -1,7 +1,7 @@
 {
   "date": "2026-12-29",
-  "weekly_rebuild": false,
-  "metadata_updated": 120,
+  "weekly_rebuild": true,
+  "metadata_updated": 0,
   "new_verified_series": [],
   "new_verified_movies": [],
   "seasonal_candidates": 109,
