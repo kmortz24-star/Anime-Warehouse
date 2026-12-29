@@ -5,6 +5,7 @@ on:
     paths:
       - development/build_anime_test_addon.py
       - development/rebalance_anime_rankings.py
+      - development/audit_genre_fit.py
       - .github/workflows/anime-test-addon.yml
 permissions:
   contents: read
@@ -32,20 +33,33 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: python development/rebalance_anime_rankings.py --source complete-review/complete-draft.json --out revised
+      - name: Audit primary genre fit and correct misleading crossovers
+        run: python development/audit_genre_fit.py --source revised/rebalanced-draft.json --out checked
       - name: Build separate test catalogs and validate all 25 rows
         run: |
-          python development/build_anime_test_addon.py --source revised/rebalanced-draft.json --out site
+          python development/build_anime_test_addon.py --source checked/genre-checked-draft.json --out site
           python - <<'PY'
           import json
           from pathlib import Path
           p=Path("site/test/manifest.json")
           d=json.loads(p.read_text())
-          d["version"]="0.2.0"
+          d["version"]="0.3.0"
+          rows=d["catalogs"]
+          isekai=next(c for c in rows if c["id"]=="isekai")
+          rows.remove(isekai)
+          rows.insert(next(i for i,c in enumerate(rows) if c["id"]=="seinen")+1,isekai)
           for c in d["catalogs"]:
               if c["id"]=="under-100-episodes":c["name"]="Under 120 Episodes"
           p.write_text(json.dumps(d,ensure_ascii=False,separators=(",",":"))+"\n")
           PY
           cp revised/ranking-revision-audit.json site/test/ranking-revision-audit.json
+          cp checked/genre-quality-audit.json site/test/genre-quality-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-genre-checked-review
+          path: checked/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: anime-warehouse-rebalanced-review
