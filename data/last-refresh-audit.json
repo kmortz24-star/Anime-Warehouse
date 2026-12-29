@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-28",
+  "weekly_rebuild": true,
+  "metadata_updated": 120,
+  "new_verified_series": [],
+  "new_verified_movies": [
+    "Cosmic Princess Kaguya!"
+  ],
+  "seasonal_candidates": 110,
+  "counts": {
+    "New & Trending": 68,
+    "Daily Shuffle": 200,
+    "Must Watch": 200,
+    "Japan Favorites": 110,
+    "Hidden Gems": 150,
+    "Under 100 Episodes": 250,
+    "Anime Movies": 403,
+    "Seinen Movies": 81,
+    "Pre-2000": 214,
+    "2000–2016": 825,
+    "2017–Present": 964,
+    "Shonen": 671,
+    "Seinen": 510,
+    "Action / Adventure": 1307,
+    "Fantasy & Supernatural": 339,
+    "Isekai": 154,
+    "Sci-Fi": 345,
+    "Comedy": 960,
+    "Dark / Horror": 144,
+    "Psychological & Mystery": 257,
+    "Romance": 357,
+    "Slice of Life": 613,
+    "Sports": 106,
+    "Kids": 103,
+    "Anime Adjacent": 49
+  },
+  "master": {
+    "series": 2003,
+    "films": 403
+  },
+  "offline": false,
+  "japan_fixed": 110
+}
