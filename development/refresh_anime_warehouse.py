@@ -10,6 +10,24 @@ from build_anime_discovery import date_of,rng_for
 from rebalance_anime_rankings import rank_score,completion,daily,tiers,CLASSICS
 from audit_genre_fit import classify,editorial_delta
 
+# Reviewed recognition anchors from anime-community popularity and Crunchyroll awards.
+# These are editorial signals, NOT measured streaming views.
+QC_REVISION=1
+FAN_ANCHORS={"solo leveling","frieren: beyond journey's end","attack on titan","death note","fullmetal alchemist: brotherhood","one piece","jujutsu kaisen","demon slayer: kimetsu no yaiba","steins;gate","cowboy bebop","vinland saga","monster","mob psycho 100","haikyu!!","spy x family","chainsaw man","cyberpunk: edgerunners","the apothecary diaries","kaguya-sama: love is war","re:zero -starting life in another world-","code geass: lelouch of the rebellion","neon genesis evangelion","naruto","naruto shippūden","bleach","dragon ball z","one-punch man","my hero academia","gintama","berserk","samurai champloo","made in abyss","violet evergarden","the disastrous life of saiki k.","psycho-pass","dr. stone","dan da dan","bocchi the rock!","mushishi","mushi-shi","great teacher onizuka"}
+MUST_DEMOTE={"why the hell are you here, teacher!?","to love ru","high school dxd","dragon ball super: beerus","dragon ball gt","sailor moon crystal"}
+def recognition(r):
+    t=r["title"].casefold()
+    if t=="hunter x hunter" and r.get("year")==2011:return 9
+    if t=="solo leveling":return 12
+    if t in FAN_ANCHORS:return 7
+    return 0
+def must_rank(r,day):
+    # The protected group reflects sustained acclaim and recognition, not age alone.
+    return rank_score(r,day)+recognition(r)+(min(3,max(-3,(r.get("source_score") or r.get("quality") or 7.5)-7.5)*2))
+def must_eligible(r):
+    t=r["title"].casefold()
+    if t in MUST_DEMOTE or excluded_title(r):return False
+    return quality(r)>=7.5 or (recognition(r)>0 and quality(r)>=7.0) or (r["id"] in CLASSICS and quality(r)>=6.8)
 TITLE_BLOCK={"chibi maruko-chan","crayon shin-chan","sazae-san","doraemon","anpanman","shimanjiro","shimajiro"}
 KEYS=set("id title kind year imdb identity_verified japanese_candidate quality votes popularity genres tags source_score status last_air_date next_episode whole_series_episodes dub_availability original_language adjacent_fit adjacent_reason identity_method source_entries".split())
 BAD_TAGS={"hentai","pornography","sexually explicit","erotic animation"}
@@ -138,7 +156,10 @@ def rank_rows(d,day):
     for n,f in [("Pre-2000",lambda y:y<2000),("2000–2016",lambda y:2000<=y<=2016),("2017–Present",lambda y:y>=2017)]:
         c[n]=unique(sorted([r["id"] for r in d["series"] if r.get("year") and f(r["year"])],key=rank),b)
     c["Under 100 Episodes"]=unique(sorted([r["id"] for r in d["series"] if completion(r,day)],key=rank),b)[:250]
-    must=unique(sorted([r["id"] for r in d["series"] if quality(r)>=7.5 or (r["id"] in CLASSICS and quality(r)>=6.8)],key=rank),b)[:200]
+    must=unique(sorted([r["id"] for r in d["series"] if must_eligible(r)],key=lambda i:(-must_rank(b[i],day),b[i]["title"].casefold(),i)),b)[:200]
+    solo=[r["id"] for r in d["series"] if r["title"].casefold()=="solo leveling"]
+    assert len(solo)==1 and solo[0] in must
+    must.remove(solo[0]);must.insert(0,solo[0])
     p["must_watch"]=must
     blocked=set(must)|set(c["Kids"])
     def gemscore(i):
@@ -190,11 +211,15 @@ def validate(d,day):
     assert c["Japan Favorites"]==d["discovery_pools"]["japan_favorites"]
     assert "tv:37854" in c["Action / Adventure"][:100]
     assert "tv:209867" in c["Fantasy & Supernatural"][:20]
+    assert any(b[i]["title"].casefold()=="solo leveling" for i in c["Must Watch"][:50])
+    assert not any(b[i]["title"].casefold() in MUST_DEMOTE for i in c["Must Watch"])
 def refresh(d,day,key,offline=False):
     d=trim(d);c=d["catalogs"];state=d.setdefault("refresh_state",{})
     before={n:list(v) for n,v in c.items()};japan=list(d["discovery_pools"]["japan_favorites"])
     monday=str(day-dt.timedelta(days=day.weekday()))
     week_changed=state.get("week")!=monday
+    qc_changed=state.get("qc_revision")!=QC_REVISION
+    week_changed=week_changed or qc_changed
     added=[];added_movies=[];updated=0;discovered=None
     if not offline:
         if not key:raise RuntimeError("TMDB_API_KEY required")
@@ -219,6 +244,7 @@ def refresh(d,day,key,offline=False):
         pool=set().union(*map(set,d["shuffle_eligible"].values()))
         state["shuffle_rank"]=sorted(pool,key=lambda i:(-rank_score(b[i],day),b[i]["title"].casefold(),i))
         state["week"]=monday
+        state["qc_revision"]=QC_REVISION
     rotate(d,day)
     assert c["Japan Favorites"]==japan
     if not week_changed:
@@ -239,6 +265,9 @@ def main():
     next_day=day+dt.timedelta(days=1);trial=copy.deepcopy(d);rotate(trial,next_day)
     assert trial["catalogs"]["Daily Shuffle"]!=d["catalogs"]["Daily Shuffle"]
     if next_day.weekday()!=0:assert all(trial["catalogs"][n]==d["catalogs"][n] for n in ("Must Watch","Hidden Gems","Japan Favorites"))
+    b=allrows(d)
+    review={n:[{"title":b[i]["title"],"id":i,"year":b[i].get("year"),"quality":b[i].get("quality"),"votes":b[i].get("votes"),"fit":d["genre_relevance"].get(n,{}).get(i)} for i in ids] for n,ids in d["catalogs"].items()}
+    (a.out/"category-review.json").write_text(json.dumps(review,ensure_ascii=False,separators=(",",":"))+"\n")
     save(a.state,d)
     print(json.dumps(audit,ensure_ascii=False,indent=2))
     print("PASS: stable IDs, fixed Japan, tiered discovery, completed/inactive eligibility, deterministic rotation")
