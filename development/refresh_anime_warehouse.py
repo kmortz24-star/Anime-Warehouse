@@ -10,7 +10,6 @@ from build_anime_discovery import date_of,rng_for
 from rebalance_anime_rankings import rank_score,completion,daily,tiers,CLASSICS
 from audit_genre_fit import classify,editorial_delta
 
-KIDS_BLOCK={"tv:30986"} # do not use opaque guesses for exclusion; explicit title filter below
 TITLE_BLOCK={"chibi maruko-chan","crayon shin-chan","sazae-san","doraemon","anpanman","shimanjiro","shimajiro"}
 KEYS=set("id title kind year imdb identity_verified japanese_candidate quality votes popularity genres tags source_score status last_air_date next_episode whole_series_episodes dub_availability original_language adjacent_fit adjacent_reason identity_method source_entries".split())
 BAD_TAGS={"hentai","pornography","sexually explicit","erotic animation"}
@@ -96,6 +95,33 @@ def add_verified(d,recent,key):
             if fit>=90:candidates[n]=fit
         for n,fit in candidates.items():d["genre_relevance"][n][i]=fit
     return added
+def add_recent_movies(d,key,day):
+    # Weekly Japanese animated film discovery; skip recaps/compilations and
+    # weakly supported candidates. No demographic assignment without evidence.
+    start=day-dt.timedelta(days=365);found={}
+    for page in range(1,7):
+        result=tmdb("discover/movie",key,with_origin_country="JP",with_genres="16",
+            include_adult="false",sort_by="vote_count.desc",**{"primary_release_date.gte":str(start),"primary_release_date.lte":str(day),"vote_count.gte":25,"page":page})
+        if not result:break
+        for m in result.get("results",[]):found[m["id"]]=m
+        if page>=result.get("total_pages",0):break
+    known={r["id"] for r in d["series"]+d["films"]};im={r["imdb"] for r in d["series"]+d["films"]}
+    added=[]
+    for n in sorted(found):
+        if "movie:"+str(n) in known:continue
+        m=tmdb("movie/"+str(n),key,append_to_response="external_ids,keywords")
+        if not m or m.get("adult") or 16 not in [g["id"] for g in m.get("genres",[])]:continue
+        if "JP" not in {x.get("iso_3166_1") for x in m.get("production_countries",[])} or m.get("original_language")!="ja":continue
+        imdb=(m.get("external_ids") or {}).get("imdb_id") or "";v=max(0,int(m.get("vote_count") or 0));q=(v*float(m.get("vote_average") or 0)+75*6.8)/(v+75)
+        if not re.fullmatch(r"tt[0-9]+",imdb) or imdb in im or q<7.2 or v<25 or not m.get("poster_path"):continue
+        tags=sorted({x.get("name","").casefold() for x in (m.get("keywords") or {}).get("keywords",[]) if x.get("name")})
+        if set(tags)&(BAD_TAGS|{"recap","compilation","compilation film","recap movie","anime compilation"}):continue
+        release=date_of(m.get("release_date"))
+        if not release or not start<=release<=day or (m.get("runtime") or 0)<45:continue
+        r={"id":"movie:"+str(n),"title":m["title"],"kind":"movie","year":release.year,"imdb":imdb,"identity_verified":True,"japanese_candidate":True,"quality":q,"votes":v,"popularity":m.get("popularity") or 0,"genres":[g["id"] for g in m["genres"]],"tags":tags,"dub_availability":"unknown"}
+        d["films"].append(r);im.add(imdb);added.append(r["title"])
+        if "seinen" in tags:d["genre_relevance"]["Seinen Movies"][r["id"]]=95
+    return added
 def unique(ids,b):
     seen=set();out=[]
     for i in ids:
@@ -169,7 +195,7 @@ def refresh(d,day,key,offline=False):
     before={n:list(v) for n,v in c.items()};japan=list(d["discovery_pools"]["japan_favorites"])
     monday=str(day-dt.timedelta(days=day.weekday()))
     week_changed=state.get("week")!=monday
-    added=[];updated=0;discovered=None
+    added=[];added_movies=[];updated=0;discovered=None
     if not offline:
         if not key:raise RuntimeError("TMDB_API_KEY required")
         if state.get("metadata_day")!=str(day):
@@ -177,7 +203,9 @@ def refresh(d,day,key,offline=False):
         recent,discovered,eligible=get_trending(d["series"],key,day)
         recent=[row_trim(r) for r in recent if not excluded_title(r)]
         if len(recent)<10:raise RuntimeError("Seasonal discovery unusually small; preserve previous deployment")
-        if week_changed:added=add_verified(d,recent,key)
+        if week_changed:
+            added=add_verified(d,recent,key)
+            added_movies=add_recent_movies(d,key,day)
         known={r["id"] for r in d["series"]+d["films"]}
         adj=set(c["Anime Adjacent"])
         d["supplemental_series"]=[r for r in d["supplemental_series"] if r["id"] in adj]
@@ -186,7 +214,7 @@ def refresh(d,day,key,offline=False):
     if week_changed:
         # First bootstrap retains exact reviewed fixed rows, unless newly
         # verified additions need enrollment. Subsequent weeks re-rank.
-        if state.get("week") or added:rank_rows(d,day)
+        if state.get("week") or added or added_movies:rank_rows(d,day)
         b=allrows(d)
         pool=set().union(*map(set,d["shuffle_eligible"].values()))
         state["shuffle_rank"]=sorted(pool,key=lambda i:(-rank_score(b[i],day),b[i]["title"].casefold(),i))
@@ -196,7 +224,7 @@ def refresh(d,day,key,offline=False):
     if not week_changed:
         assert all(c[n]==before[n] for n in c if n not in {"New & Trending","Daily Shuffle","Under 100 Episodes"}), "Non-daily row changed within week"
     validate(d,day);state["last_refresh"]=str(day)
-    audit={"date":str(day),"weekly_rebuild":week_changed,"metadata_updated":updated,"new_verified_series":added,"seasonal_candidates":discovered,"counts":{n:len(v) for n,v in c.items()},"master":{"series":len(d["series"]),"films":len(d["films"])},"offline":offline,"japan_fixed":110}
+    audit={"date":str(day),"weekly_rebuild":week_changed,"metadata_updated":updated,"new_verified_series":added,"new_verified_movies":added_movies,"seasonal_candidates":discovered,"counts":{n:len(v) for n,v in c.items()},"master":{"series":len(d["series"]),"films":len(d["films"])},"offline":offline,"japan_fixed":110}
     return d,audit
 def main():
     p=argparse.ArgumentParser();p.add_argument("--source",type=Path,required=True);p.add_argument("--state",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--date",type=dt.date.fromisoformat);p.add_argument("--offline",action="store_true");a=p.parse_args()
