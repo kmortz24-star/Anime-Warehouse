@@ -1,0 +1,52 @@
+name: Anime Warehouse - Ranking review (development only)
+on:
+  workflow_dispatch:
+    inputs:
+      verify_tmdb:
+        description: Verify all candidate identities and enrich quality data using TMDB
+        type: boolean
+        default: false
+  push:
+    paths:
+      - development/rank_anime_draft.py
+      - .github/workflows/anime-ranking-review.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate ranking and genre rules
+        run: python development/rank_anime_draft.py --self-test
+      - name: Reuse validated candidate inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: anime-warehouse-candidate-inventory
+          run-id: 52413481325
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: inventory
+      - name: Generate source-only ranking review
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_tmdb
+        run: python development/rank_anime_draft.py --source inventory/candidate-inventory.json --out ranking-audit
+      - name: Generate TMDB-enriched ranking review
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_tmdb
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -z "$TMDB_API_KEY" ]; then
+            echo "TMDB_API_KEY must be configured in the Anime-Warehouse repository."
+            exit 1
+          fi
+          python development/rank_anime_draft.py --source inventory/candidate-inventory.json --out ranking-audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-ranking-review
+          path: ranking-audit/
+          if-no-files-found: error
+          retention-days: 30
