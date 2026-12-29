@@ -12,7 +12,7 @@ from audit_genre_fit import classify,editorial_delta
 
 # Reviewed recognition anchors from anime-community popularity and Crunchyroll awards.
 # These are editorial signals, NOT measured streaming views.
-QC_REVISION=1
+QC_REVISION=2
 FAN_ANCHORS={"solo leveling","frieren: beyond journey's end","attack on titan","death note","fullmetal alchemist: brotherhood","one piece","jujutsu kaisen","demon slayer: kimetsu no yaiba","steins;gate","cowboy bebop","vinland saga","monster","mob psycho 100","haikyu!!","spy x family","chainsaw man","cyberpunk: edgerunners","the apothecary diaries","kaguya-sama: love is war","re:zero -starting life in another world-","code geass: lelouch of the rebellion","neon genesis evangelion","naruto","naruto shippūden","bleach","dragon ball z","one-punch man","my hero academia","gintama","berserk","samurai champloo","made in abyss","violet evergarden","the disastrous life of saiki k.","psycho-pass","dr. stone","dan da dan","bocchi the rock!","mushishi","mushi-shi","great teacher onizuka"}
 MUST_DEMOTE={"why the hell are you here, teacher!?","to love ru","high school dxd","dragon ball super: beerus","dragon ball gt","sailor moon crystal"}
 def recognition(r):
@@ -181,7 +181,12 @@ def rotate(d,day):
     rank=lambda i:(order.get(i,len(order)),i)
     c["Daily Shuffle"],pool=daily(d["shuffle_eligible"],rank,day)
     must=p["must_watch"];gems=p["hidden_gems"]
-    c["Must Watch"]=tiers(must,"must-watch-tiered",day,[50,100,150,200])
+    # Mix 50 recognition anchors with 25 other strong candidates, rather
+    # than pinning the same 50 to the first 50 slots every week.
+    mrng=rng_for("must-watch-mixed-v2",day-dt.timedelta(days=day.weekday()))
+    mid=list(must[50:100]);mrng.shuffle(mid)
+    first=list(must[:50])+mid[:25];mrng.shuffle(first)
+    c["Must Watch"]=first+mid[25:]+tiers(must[100:],"must-watch-lower-v2",day,[50,100])
     rng=rng_for("hidden-tiered",day-dt.timedelta(days=day.weekday()))
     top=gems[:30]+rng.sample(gems[30:100],min(20,len(gems[30:100])))
     rng.shuffle(top)
@@ -197,7 +202,7 @@ def rotate(d,day):
         base.sort(key=lambda i:(-rank_score(b[i],day),b[i]["title"].casefold(),i))
     c["Under 100 Episodes"]=base
     assert set(c["Daily Shuffle"][:80])<=set(pool[:120])
-    assert set(must[:50])==set(c["Must Watch"][:50])
+    assert set(must[:50])<=set(c["Must Watch"][:75])
     assert set(gems[:30])<=set(c["Hidden Gems"][:50])
 def validate(d,day):
     b=allrows(d);c=d["catalogs"]
@@ -211,7 +216,7 @@ def validate(d,day):
     assert c["Japan Favorites"]==d["discovery_pools"]["japan_favorites"]
     assert "tv:37854" in c["Action / Adventure"][:100]
     assert "tv:209867" in c["Fantasy & Supernatural"][:20]
-    assert any(b[i]["title"].casefold()=="solo leveling" for i in c["Must Watch"][:50])
+    assert any(b[i]["title"].casefold()=="solo leveling" for i in c["Must Watch"][:75])
     assert not any(b[i]["title"].casefold() in MUST_DEMOTE for i in c["Must Watch"])
 def refresh(d,day,key,offline=False):
     d=trim(d);c=d["catalogs"];state=d.setdefault("refresh_state",{})
