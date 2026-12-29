@@ -1,0 +1,55 @@
+name: Anime Warehouse - Publish separate TEST add-on
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - development/build_anime_test_addon.py
+      - .github/workflows/anime-test-addon.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anime-warehouse-test-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve completed validated discovery draft
+        uses: actions/download-artifact@v4
+        with:
+          name: anime-warehouse-complete-review
+          run-id: 52427717417
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: complete-review
+      - name: Build separate test catalogs and validate all 25 rows
+        run: python development/build_anime_test_addon.py --source complete-review/complete-draft.json --out site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-test-site
+          path: site/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy test-only Pages site
+        id: deployment
+        uses: actions/deploy-pages@v4
