@@ -1,0 +1,32 @@
+name: Anime Warehouse - Candidate inventory (development only)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - development/build_anime_inventory.py
+      - .github/workflows/anime-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test candidate grouping and approved layout
+        run: python development/build_anime_inventory.py --self-test
+      - name: Retrieve pinned open dataset
+        run: |
+          mkdir -p source
+          curl --fail --location --retry 4 --retry-delay 3 --max-time 180 'https://github.com/athanasso/anime-offline-database/releases/download/2026-52/anime-offline-database-minified.json' -o source/anime.json
+      - name: Generate candidate inventory and audit
+        run: python development/build_anime_inventory.py --source source/anime.json --out anime-audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-candidate-inventory
+          path: anime-audit/
+          if-no-files-found: error
+          retention-days: 30
