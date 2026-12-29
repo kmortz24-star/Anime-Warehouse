@@ -138,8 +138,16 @@ def fit(r,n):
         return 0
     if n==F:
         if not has("fantasy","supernatural","high fantasy","dark fantasy"):return 0
-        if has("high fantasy","epic fantasy","sword and sorcery","dark fantasy") and has("fantasy world","magic","mythology","medieval","swordplay"):return 100
-        if has("fantasy","supernatural") and (has("urban fantasy","contemporary fantasy","supernatural drama") or 10765 in g or 14 in g) and has("magic","demons","demon","spirits","youkai","yokai","witches","ghosts","mythology"):return 85
+        # Require multiple kinds of evidence: a defining setting or supernatural
+        # premise, concrete motifs, and corroboration. A stray magic or monster
+        # tag in the aggregated season metadata is not enough.
+        worlds={"high fantasy","epic fantasy","sword and sorcery","dark fantasy"}
+        magic={"magic","sorcery","witchcraft","spellcasting","magic school","magic system","magical powers","wizard","wizards","witches","mages","magic user","magic users"}
+        spirits={"demons","demon","spirits","youkai","yokai","ghosts","haunted","mythology","gods","deities","exorcism","exorcists","vampires","werewolves"}
+        setting={"fantasy world","alternative world","other world","medieval","magic school","magical world"}
+        if t&worlds and t&magic and t&setting:return 100
+        if 10765 in g and has("urban fantasy","contemporary fantasy","supernatural drama"):
+            if (len(t&spirits)>=2 or (t&magic and t&spirits)):return 85
         return 0
     if n==S:
         if not has("sci-fi","science fiction","science-fiction","sci fi","mecha"):return 0
@@ -219,6 +227,10 @@ def main():
     d=json.loads(a.source.read_text());result,audit=refine(d)
     c=result["catalogs"]
     assert len(c)==25 and len(result["series"])==2000 and len(result["films"])==400
+    generic={"id":"fixture","tags":["fantasy","magic"],"genres":[10765]}
+    assert fit(generic,F)==0
+    assert fit({**generic,"tags":["fantasy","high fantasy","magic","fantasy world"]},F)==100
+    assert fit({**generic,"tags":["supernatural","urban fantasy","magic","spirits"]},F)==85
     assert c[A].index("tv:37854")<5
     assert c[F].index("tv:37854")<20 and c[F].index("tv:209867")<10
     assert "tv:67075" not in c[I] and "tv:62104" not in c[I]
