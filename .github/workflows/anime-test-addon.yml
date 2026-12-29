@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - development/build_anime_test_addon.py
+      - development/rebalance_anime_rankings.py
       - .github/workflows/anime-test-addon.yml
 permissions:
   contents: read
@@ -27,8 +28,30 @@ jobs:
           run-id: 52427717417
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: complete-review
+      - name: Rebalance and validate discovery protections
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python development/rebalance_anime_rankings.py --source complete-review/complete-draft.json --out revised
       - name: Build separate test catalogs and validate all 25 rows
-        run: python development/build_anime_test_addon.py --source complete-review/complete-draft.json --out site
+        run: |
+          python development/build_anime_test_addon.py --source revised/rebalanced-draft.json --out site
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("site/test/manifest.json")
+          d=json.loads(p.read_text())
+          d["version"]="0.2.0"
+          for c in d["catalogs"]:
+              if c["id"]=="under-100-episodes":c["name"]="Under 120 Episodes"
+          p.write_text(json.dumps(d,ensure_ascii=False,separators=(",",":"))+"\n")
+          PY
+          cp revised/ranking-revision-audit.json site/test/ranking-revision-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-rebalanced-review
+          path: revised/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: anime-warehouse-test-site
