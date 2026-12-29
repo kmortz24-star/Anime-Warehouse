@@ -41,6 +41,37 @@ T:ids("259140 78457 63576 35507 42855 65336"),
 I:ids("62104 67075 127532 45790 37863 65930 60572 90677"),
 SH:ids("60572 31654 9302 65733 57911 72305"),
 SE:ids("1087 5895 65676 46195 45845 42942 72517 39434 36250 35753 61901 61415 82591 69346 42410 61695 92592 8974 112613 31718 116727 34121 100565 34801 50325 207784")}
+# Follow-up review of the actual published top 50s. Explicit IDs were
+# checked against the verified title inventory, not inferred from franchise names.
+# Primary genres outrank incidental elements; retain substantial crossovers lower.
+CORE[C].update(ids("79166 44684 45859 80539 12143 46153 119100 67676"))
+REMOVE[C].update(ids("61663"))
+SECOND[C].update(ids("45783 50712 61456 35894 30980"))
+REMOVE[T].update(ids("19836 71999 60424 74096"))
+SECOND[T].update(ids("79166 54728 43967"))
+REMOVE[P].update(ids("131041 60811"))
+CORE[P].update(ids("91997 100281 78102"))
+SECOND[P].update(ids("82739 65336 26867 42511"))
+CORE[S].update(ids("91997 34102 116725 62450"))
+REMOVE[S].update(ids("90677 62327"))
+SECOND[S].update(ids("72636 63145 21409 8991 39980 30980"))
+REMOVE[L].update(ids("62273 42912 38603"))
+SECOND[L].update(ids("203737 91801 61456 34742 1043 84669 65648 83121 42916 67389"))
+CORE[L].update(ids("69500 53787 66875 76075 67048 44684 45213 66077 66990 84660 45856 119100 45859 12143 46153 74185 67676 42821"))
+# Stronger distinction from romance-driven school stories. A small bounded
+# editorial preference for canonical examples of the genre.
+SLICE_ANCHORS=ids("69500 53787 66875 76075 67048 44684 45213 66077 66990 84660 45856 119100 45859 12143 46153 74185 42253 65336")
+FANTASY_ANCHORS={"tv:209867":9,"tv:207784":5,"tv:112613":4,"tv:73833":4}
+for n,secondary in SECOND.items():
+    CORE.get(n,set()).difference_update(secondary)
+for n,removed in REMOVE.items():
+    CORE.get(n,set()).difference_update(removed)
+    SECOND.get(n,set()).difference_update(removed)
+def editorial_delta(n,i):
+    if n==L and i in SLICE_ANCHORS:return 8
+    if n==F:return FANTASY_ANCHORS.get(i,0)
+    return 0
+
 def classify(r,n,rel):
     i=r["id"];t=set(r.get("tags",[]));g=set(r.get("genres",[]))
     if i in REMOVE.get(n,set()):return 0
@@ -98,7 +129,7 @@ def build(d,day):
             if fit>=70:fixed[i]=fit
         # Primary/strong-fit band ahead of secondary band. Within the band preserve
         # recognition, quality and relevance scoring. This is the critical fix.
-        sort=lambda i:(-(fixed[i]>=90),-rank_score(b[i],day,fixed[i]),-fixed[i],b[i]["title"].casefold(),i)
+        sort=lambda i:(-(fixed[i]>=90),-(rank_score(b[i],day,fixed[i])+editorial_delta(n,i)),-fixed[i],b[i]["title"].casefold(),i)
         ranked=sorted(fixed,key=sort);seen=set();c[n]=[]
         for i in ranked:
             if b[i]["imdb"] not in seen:
@@ -116,6 +147,11 @@ def build(d,day):
     assert not {"tv:60572","tv:62104"}&set(c[R])
     assert "tv:37854" in c[F][:15] and "tv:209867" in c[F][:50]
     assert len(c["Daily Shuffle"])==200 and len(c["Japan Favorites"])==110
+    assert "tv:61663" not in c[C]
+    assert not ids("19836 71999 60424") & set(c[T])
+    assert "tv:131041" not in c[P]
+    assert "tv:209867" in c[F][:10]
+    assert "tv:76075" in c[L][:50] and "tv:66875" in c[L][:50]
     assert all(c[n]==before[n] for n in ("Japan Favorites","Under 100 Episodes","Must Watch","Hidden Gems","New & Trending","Anime Movies","Pre-2000","2000–2016","2017–Present","Anime Adjacent"))
     def overlap(a):return len(set(a[H][:50])&set(a[P][:50]))
     audit={"genre_counts":{n:{"before":len(before[n]),"after":len(c[n])} for n in by_genre},
