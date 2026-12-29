@@ -1,12 +1,10 @@
 {
-  "date": "2026-12-28",
-  "weekly_rebuild": true,
+  "date": "2026-12-29",
+  "weekly_rebuild": false,
   "metadata_updated": 120,
   "new_verified_series": [],
-  "new_verified_movies": [
-    "Cosmic Princess Kaguya!"
-  ],
-  "seasonal_candidates": 110,
+  "new_verified_movies": [],
+  "seasonal_candidates": 109,
   "counts": {
     "New & Trending": 68,
     "Daily Shuffle": 200,
