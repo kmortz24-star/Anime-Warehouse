@@ -61,7 +61,7 @@ jobs:
           from pathlib import Path
           p=Path("site/test/manifest.json")
           d=json.loads(p.read_text())
-          d["version"]="0.4.2"
+          d["version"]="0.4.3"
           rows=d["catalogs"]
           isekai=next(c for c in rows if c["id"]=="isekai")
           rows.remove(isekai)

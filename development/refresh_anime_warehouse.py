@@ -12,7 +12,22 @@ from audit_genre_fit import classify,editorial_delta
 
 # Reviewed recognition anchors from anime-community popularity and Crunchyroll awards.
 # These are editorial signals, NOT measured streaming views.
-QC_REVISION=2
+QC_REVISION=3
+# Second title-level review: explicit catalog-fit corrections, persistent on every weekly rebuild.
+QC_DENY={k:set(v) for k,v in json.loads("{\"Action / Adventure\":[\"tv:65733\",\"tv:57911\",\"tv:2632\",\"tv:204635\",\"tv:118541\",\"tv:40424\"],\"Dark / Horror\":[\"tv:204635\"],\"Psychological & Mystery\":[\"tv:155292\"],\"Sports\":[\"tv:43032\"],\"Slice of Life\":[\"tv:39379\",\"tv:37437\"],\"Seinen Movies\":[\"movie:1059572\",\"movie:955666\",\"movie:239530\",\"movie:214553\",\"movie:460399\",\"movie:257346\",\"movie:114478\"]}").items()}
+QC_CORE=json.loads("{\"Dark / Horror\":{\"tv:203704\":100,\"tv:93241\":100,\"tv:206799\":100},\"Comedy\":{\"tv:67676\":100,\"tv:44684\":100,\"tv:45859\":100,\"tv:79166\":100,\"tv:80539\":100},\"Psychological & Mystery\":{\"tv:30981\":100,\"tv:116727\":100,\"tv:91997\":100,\"tv:117933\":100,\"tv:42951\":100},\"Sports\":{\"tv:60811\":100,\"tv:82766\":100,\"tv:25117\":100,\"tv:60761\":100},\"Fantasy & Supernatural\":{\"tv:209867\":100,\"tv:207784\":100,\"tv:196950\":100},\"Action / Adventure\":{\"tv:114410\":100,\"tv:127532\":100,\"tv:88803\":100}}")
+QC_MOVIE_EXCLUDE={"movie:20722"} # short film, not a feature
+def apply_quality_review(d):
+    for r in d["films"]:
+        if r["id"]=="movie:81" and r["imdb"]=="tt0087544":r["title"]="Nausicaä of the Valley of the Wind"
+    d["films"]=[r for r in d["films"] if r["id"] not in QC_MOVIE_EXCLUDE]
+    for n,rels in d["genre_relevance"].items():
+        for i in QC_DENY.get(n,set())|QC_MOVIE_EXCLUDE:rels.pop(i,None)
+        rels.update(QC_CORE.get(n,{}))
+    # Keep an explicit genre correction even when metadata discovery adds a title again.
+def qc_score(n,r):
+    return 5 if r["id"] in QC_CORE.get(n,{}) else 0
+
 FAN_ANCHORS={"solo leveling","frieren: beyond journey's end","attack on titan","death note","fullmetal alchemist: brotherhood","one piece","jujutsu kaisen","demon slayer: kimetsu no yaiba","steins;gate","cowboy bebop","vinland saga","monster","mob psycho 100","haikyu!!","spy x family","chainsaw man","cyberpunk: edgerunners","the apothecary diaries","kaguya-sama: love is war","re:zero -starting life in another world-","code geass: lelouch of the rebellion","neon genesis evangelion","naruto","naruto shippūden","bleach","dragon ball z","one-punch man","my hero academia","gintama","berserk","samurai champloo","made in abyss","violet evergarden","the disastrous life of saiki k.","psycho-pass","dr. stone","dan da dan","bocchi the rock!","mushishi","mushi-shi","great teacher onizuka"}
 MUST_DEMOTE={"why the hell are you here, teacher!?","to love ru","high school dxd","dragon ball super: beerus","dragon ball gt","sailor moon crystal"}
 def recognition(r):
@@ -146,12 +161,13 @@ def unique(ids,b):
         if i in b and b[i]["imdb"] not in seen:out.append(i);seen.add(b[i]["imdb"])
     return out
 def rank_rows(d,day):
+    apply_quality_review(d)
     b={r["id"]:r for r in d["series"]+d["films"]}
     c=d["catalogs"];p=d["discovery_pools"]
     rank=lambda i:(-rank_score(b[i],day),b[i]["title"].casefold(),i)
     for n,rels in d["genre_relevance"].items():
         ids=[i for i in rels if i in b and rels[i]>=70]
-        c[n]=unique(sorted(ids,key=lambda i:(-(rels[i]>=90),-(rank_score(b[i],day,rels[i])+editorial_delta(n,i)),-rels[i],b[i]["title"].casefold(),i)),b)
+        c[n]=unique(sorted(ids,key=lambda i:(-(rels[i]>=90),-(rank_score(b[i],day,rels[i])+editorial_delta(n,i)+qc_score(n,b[i])),-rels[i],b[i]["title"].casefold(),i)),b)
     c["Anime Movies"]=unique(sorted([r["id"] for r in d["films"]],key=rank),b)
     for n,f in [("Pre-2000",lambda y:y<2000),("2000–2016",lambda y:2000<=y<=2016),("2017–Present",lambda y:y>=2017)]:
         c[n]=unique(sorted([r["id"] for r in d["series"] if r.get("year") and f(r["year"])],key=rank),b)
@@ -216,6 +232,8 @@ def validate(d,day):
     assert c["Japan Favorites"]==d["discovery_pools"]["japan_favorites"]
     assert "tv:37854" in c["Action / Adventure"][:100]
     assert "tv:209867" in c["Fantasy & Supernatural"][:20]
+    assert all(not (set(c[n])&ids) for n,ids in QC_DENY.items())
+    assert not QC_MOVIE_EXCLUDE.intersection(c["Anime Movies"])
     assert any(b[i]["title"].casefold()=="solo leveling" for i in c["Must Watch"][:75])
     assert not any(b[i]["title"].casefold() in MUST_DEMOTE for i in c["Must Watch"])
 def refresh(d,day,key,offline=False):
