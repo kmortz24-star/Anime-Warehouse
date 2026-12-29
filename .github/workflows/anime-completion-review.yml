@@ -1,0 +1,43 @@
+name: Anime Warehouse - Complete discovery review (development only)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - development/complete_anime_discovery.py
+      - .github/workflows/anime-completion-review.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve verified Japan Favorites draft
+        uses: actions/download-artifact@v4
+        with:
+          name: anime-warehouse-japan-review
+          run-id: 52425642270
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: japan-review
+      - name: Retrieve source cross-references for dub matching
+        uses: actions/download-artifact@v4
+        with:
+          name: anime-warehouse-candidate-inventory
+          run-id: 52413481325
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: inventory
+      - name: Complete discovery draft with current TMDB evidence
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python development/complete_anime_discovery.py --source japan-review/japan-draft.json --inventory inventory/candidate-inventory.json --out complete-review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-warehouse-complete-review
+          path: complete-review/
+          if-no-files-found: error
+          retention-days: 30
