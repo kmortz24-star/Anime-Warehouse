@@ -1,8 +1,11 @@
-name: Anime Warehouse - Publish separate TEST add-on
+name: Anime Warehouse - Automatic TEST refresh
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '47 8 * * *'
   push:
     paths:
+      - development/refresh_anime_warehouse.py
       - development/build_anime_test_addon.py
       - development/rebalance_anime_rankings.py
       - development/audit_genre_fit.py
@@ -16,54 +19,80 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Retrieve completed validated discovery draft
+      - name: Detect durable master
+        id: master
+        run: |
+          if test -s data/anime-master.json.gz; then
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: One-time migration of verified final genre-reviewed seed
+        if: steps.master.outputs.bootstrap == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: anime-warehouse-complete-review
-          run-id: 52427717417
+          name: anime-warehouse-genre-checked-review
+          run-id: 52437912341
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: complete-review
-      - name: Rebalance and validate discovery protections
+          path: bootstrap
+      - name: Refresh, validate, and preserve the curated master
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-        run: python development/rebalance_anime_rankings.py --source complete-review/complete-draft.json --out revised
-      - name: Audit primary genre fit and correct misleading crossovers
-        run: python development/audit_genre_fit.py --source revised/rebalanced-draft.json --out checked
-      - name: Build separate test catalogs and validate all 25 rows
         run: |
-          python development/build_anime_test_addon.py --source checked/genre-checked-draft.json --out site
+          src=data/anime-master.json.gz
+          if [ ! -s "$src" ]; then src=bootstrap/genre-checked-draft.json; fi
+          python development/refresh_anime_warehouse.py --source "$src" --state next-state/anime-master.json.gz --out refreshed
+      - name: Validate published catalogs and preserve existing IDs
+        run: |
+          python development/build_anime_test_addon.py --source refreshed/refresh-draft.json --out site
           python - <<'PY'
           import json
           from pathlib import Path
           p=Path("site/test/manifest.json")
           d=json.loads(p.read_text())
-          d["version"]="0.3.0"
+          d["version"]="0.4.0"
           rows=d["catalogs"]
           isekai=next(c for c in rows if c["id"]=="isekai")
           rows.remove(isekai)
           rows.insert(next(i for i,c in enumerate(rows) if c["id"]=="seinen")+1,isekai)
-          for c in d["catalogs"]:
+          for c in rows:
               if c["id"]=="under-100-episodes":c["name"]="Under 120 Episodes"
           p.write_text(json.dumps(d,ensure_ascii=False,separators=(",",":"))+"\n")
+          assert len(rows)==25 and d["id"]=="com.kevin.animewarehouse.test"
           PY
-          cp revised/ranking-revision-audit.json site/test/ranking-revision-audit.json
-          cp checked/genre-quality-audit.json site/test/genre-quality-audit.json
+          cp refreshed/refresh-audit.json site/test/refresh-audit.json
+      - name: Persist validated state in repository
+        run: |
+          mkdir -p data
+          cp next-state/anime-master.json.gz data/anime-master.json.gz
+          cp refreshed/refresh-audit.json data/last-refresh-audit.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/anime-master.json.gz data/last-refresh-audit.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh curated Anime Warehouse master [skip ci]"
+            git push origin HEAD:main
+          fi
+      - name: Prepare recoverable engine archive
+        run: |
+          mkdir -p backup
+          git archive --format=zip --output=backup/Anime-Warehouse-Engine.zip HEAD
+          cp refreshed/refresh-audit.json backup/refresh-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: anime-warehouse-genre-checked-review
-          path: checked/
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: anime-warehouse-rebalanced-review
-          path: revised/
+          name: anime-warehouse-engine-backup
+          path: backup/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
