@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-31",
+  "date": "2027-01-01",
   "weekly_rebuild": false,
   "metadata_updated": 120,
   "new_verified_series": [],
   "new_verified_movies": [],
-  "seasonal_candidates": 109,
+  "seasonal_candidates": 112,
   "counts": {
     "New & Trending": 68,
     "Daily Shuffle": 200,
